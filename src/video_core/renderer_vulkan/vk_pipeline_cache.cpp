@@ -527,6 +527,20 @@ struct DeferredStages {
     std::array<std::vector<u32>, Maxwell::MaxShaderStage> reference_spirv;
 };
 
+#if defined(__linux__) && !defined(__ANDROID__)
+size_t LimitPipelineWorkers(size_t default_count, const char* name) {
+    if (const char* env = std::getenv(name)) {
+        const std::string_view text{env};
+        size_t limit = 0;
+        const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), limit);
+        if (error == std::errc{} && end == text.data() + text.size() && limit > 0) {
+            return std::min(default_count, limit);
+        }
+    }
+    return default_count;
+}
+#endif
+
 size_t GetTotalPipelineWorkers() {
     const size_t max_core_threads =
         std::max<size_t>(static_cast<size_t>(std::thread::hardware_concurrency()), 2ULL) - 1ULL;
@@ -538,6 +552,8 @@ size_t GetTotalPipelineWorkers() {
         return 1ULL;
     }
     return std::min(max_core_threads, desired);
+#elif defined(__linux__)
+    return LimitPipelineWorkers(max_core_threads, "EDEN_NX2_PIPELINE_WORKERS");
 #else
     return max_core_threads;
 #endif
@@ -908,10 +924,13 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
         device.SupportsTransformFeedbackProvokingVertexPreservation();
 
     const size_t cpu_threads = GetTotalPipelineWorkers();
-    const size_t driver_threads =
+    size_t driver_threads =
         device.HasBrokenParallelShaderCompiling()
             ? 1
             : std::min(cpu_threads, std::max<size_t>(std::thread::hardware_concurrency() / 2, 2));
+#if defined(__linux__) && !defined(__ANDROID__)
+    driver_threads = LimitPipelineWorkers(driver_threads, "EDEN_NX2_PIPELINE_DRIVER_THREADS");
+#endif
     if (device.IsExtGraphicsPipelineLibraryEnabled() &&
         !device.HasBrokenParallelShaderCompiling() &&
         !device.IsKhrPipelineExecutablePropertiesEnabled()) {
