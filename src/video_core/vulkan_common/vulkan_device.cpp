@@ -2243,6 +2243,12 @@ void Device::RemoveUnsuitableExtensions() {
     if (extensions.mesh_shader && mesh_mode == Settings::MeshShaderMode::Compute) {
         LOG_INFO(Render_Vulkan, "Mesh Shaders setting: task/mesh draws use the compute fallback");
         extensions.mesh_shader = false;
+    } else if (extensions.mesh_shader && mesh_mode == Settings::MeshShaderMode::Automatic &&
+               mesh_driver == VK_DRIVER_ID_MESA_RADV &&
+               GetModelName().find("GFX1013") != std::string_view::npos) {
+        // Patched RADV builds can advertise mesh shaders on the BC-250 but refuse mesh pipelines.
+        LOG_INFO(Render_Vulkan, "RADV GFX1013: task/mesh draws use the compute fallback");
+        extensions.mesh_shader = false;
     } else if (extensions.mesh_shader && rdna2_mesh) {
         if (mesh_mode == Settings::MeshShaderMode::Native) {
             LOG_INFO(Render_Vulkan, "Mesh Shaders setting: native task/mesh draws on AMD RDNA2");
