@@ -19,6 +19,7 @@ class QMenu;
 
 namespace Spotlight {
 
+class PillButton;
 class SegmentedControl;
 
 #ifdef Q_OS_MACOS
@@ -42,6 +43,9 @@ class WindowButton;
 class WindowsWindowFrame {
 public:
     bool HandleMessage(QWidget& window, void* message, qintptr* result);
+    /// Call from the window's event(): a new native window has its frame computed again, now
+    /// that HandleMessage sees its messages.
+    static void HandleEvent(QWidget& window, QEvent* event);
 
 private:
     void SetHoveredMaximize(WindowButton* button);
@@ -53,6 +57,12 @@ private:
 #else
 inline constexpr bool NativeMainWindowFrame = false;
 #endif
+
+/// Gives a top-level window other than the main window the client frame when ClientFrame() is on.
+/// On Windows it keeps the native frame with minimize and maximize, as the main window does, and
+/// must forward its native messages to a WindowsWindowFrame; elsewhere it is a Qt frameless window.
+/// Call it before the window is created.
+void UseClientFrame(QWidget* window);
 
 /// Whether the main window is a Qt frameless window with FrameEdges for resizing. On Windows it
 /// keeps its native frame, and WindowsWindowFrame removes the caption.
@@ -70,13 +80,21 @@ public:
 protected:
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    void leaveEvent(QEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
 
 private:
     Qt::Edges EdgesAt(QPoint point) const;
+    void ApplyManualResize(QPoint global_pos);
 
     static constexpr int Size = 6;
+    static constexpr int CornerSize = 16;
+
+    Qt::Edges manual_resize_edges;
+    QPoint resize_origin;
+    QRect resize_start_geometry;
 };
 
 class WindowDragBar : public QWidget {
@@ -94,15 +112,17 @@ protected:
 
 private:
     QPoint drag_origin;
+    QPoint manual_drag_offset;
     bool drag_pending = false;
+    bool manual_drag = false;
 };
 
 class TopBar final : public WindowDragBar {
     Q_OBJECT
 
 public:
-    TopBar(GameListSearchField* search, QMenu* add, QAction* settings, QMenu* more,
-           QWidget* parent = nullptr);
+    TopBar(GameListSearchField* search, QMenu* multiplayer, QMenu* add, QAction* settings,
+           QMenu* more, QWidget* parent = nullptr);
 
     QSize minimumSizeHint() const override;
 
@@ -116,6 +136,7 @@ private:
     QHBoxLayout* row;
     QHBoxLayout* compact_row;
     SegmentedControl* platforms;
+    PillButton* multiplayer_button = nullptr;
     GameListSearchField* search_field;
     int wide_minimum = 0;
     int compact_minimum = 0;

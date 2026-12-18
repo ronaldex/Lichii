@@ -53,6 +53,7 @@ public:
     void SetLibraryAvailable(bool available);
     void SetInlineEmulation(bool running);
     void SetInlineFullscreen(bool fullscreen);
+    void UpdateBannerVisibility();
 
 signals:
     void RescanRequested();
@@ -66,6 +67,9 @@ protected:
 
 private:
     void UpdateChrome();
+    void LayoutHero();
+    int BannerLimit() const;
+    void SetBannerHeight(int height);
     void UpdateSelection(const QModelIndex& game, int count);
     void ShowArt(const QImage& image, const QColor& color);
     struct BackdropScene;
@@ -84,6 +88,7 @@ private:
     QWidget* edges = nullptr;
     QAction* pin_menu;
     bool library_available = false;
+    int library_count = 0;
     bool showing_game = false;
     bool inline_emulation = false;
     bool inline_fullscreen = false;

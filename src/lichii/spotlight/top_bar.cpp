@@ -6,11 +6,13 @@
 #include <QAction>
 #include <QApplication>
 #include <QCursor>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPointer>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWindow>
@@ -40,14 +42,35 @@ bool ClientFrame() {
 #endif
 }
 
+void UseClientFrame(QWidget* window) {
+#ifdef Q_OS_WIN
+    if (ClientFrame()) {
+        window->setWindowFlags(window->windowFlags() | Qt::WindowMinMaxButtonsHint);
+        RoundWindowCorners(window);
+    }
+#else
+    window->setWindowFlag(Qt::FramelessWindowHint, ClientFrame());
+#endif
+}
+
 namespace {
 
+// The states showNormal() and showMaximized() set, without showing the window again: a visible
+// QDialog runs the whole show path again, which puts the native window back at its old normal size
+// in the maximized position and replays the fade-in.
 void ToggleMaximized(QWidget* window) {
-    if (window->isMaximized()) {
-        window->showNormal();
-    } else {
-        window->showMaximized();
+    const auto state = window->windowState() & ~(Qt::WindowMinimized | Qt::WindowFullScreen);
+    window->setWindowState(window->isMaximized() ? state & ~Qt::WindowMaximized
+                                                 : state | Qt::WindowMaximized);
+}
+
+// A modal window has no taskbar button of its own to come back from, so it minimizes the window
+// it blocks, which hides it along with that window and shows both again on restore.
+void Minimize(QWidget* window) {
+    while (window->isModal() && window->parentWidget() != nullptr) {
+        window = window->parentWidget()->window();
     }
+    window->setWindowState(window->windowState() | Qt::WindowMinimized);
 }
 
 } // namespace
@@ -65,7 +88,7 @@ public:
         connect(this, &QAbstractButton::clicked, this, [this] {
             switch (kind) {
             case Kind::Minimize:
-                window()->showMinimized();
+                Minimize(window());
                 break;
             case Kind::Maximize:
                 ToggleMaximized(window());
@@ -132,7 +155,7 @@ public:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override {
-        if (event->type() == QEvent::MouseButtonPress) {
+        if (event->type() == QEvent::MouseButtonPress && button && button->isVisible()) {
             const auto* press = static_cast<QMouseEvent*>(event);
             if (button->rect().contains(button->mapFromGlobal(press->globalPosition().toPoint()))) {
                 static_cast<QWidget*>(watched)->setAttribute(Qt::WA_NoMouseReplay);
@@ -142,7 +165,7 @@ protected:
     }
 
 private:
-    QWidget* button;
+    QPointer<QWidget> button;
 };
 
 /// "Emulation ▾": a pill with a caret, accent-ringed while its menu is open.
@@ -376,6 +399,14 @@ bool WindowsWindowFrame::HandleMessage(QWidget& window, void* message, qintptr* 
     return false;
 }
 
+void WindowsWindowFrame::HandleEvent(QWidget& window, QEvent* event) {
+    if (event->type() == QEvent::WinIdChange && window.internalWinId() &&
+        !window.windowFlags().testFlag(Qt::FramelessWindowHint)) {
+        SetWindowPos(reinterpret_cast<HWND>(window.internalWinId()), nullptr, 0, 0, 0, 0,
+                     SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
 void WindowsWindowFrame::ScheduleGeometrySync(QWidget& window) {
     if (geometry_sync_pending) {
         return;
@@ -405,6 +436,7 @@ void WindowsWindowFrame::SetHoveredMaximize(WindowButton* button) {
 FrameEdges::FrameEdges(QWidget* parent) : QWidget(parent) {
     setAttribute(Qt::WA_NoSystemBackground);
     setMouseTracking(true);
+    setProperty("spotlightFrameEdges", true);
 }
 
 void FrameEdges::paintEvent(QPaintEvent*) {
@@ -430,8 +462,26 @@ void FrameEdges::resizeEvent(QResizeEvent*) {
     setMask(QRegion(rect()) - QRegion(rect().adjusted(Size, Size, -Size, -Size)));
 }
 
+void FrameEdges::leaveEvent(QEvent*) {
+    if (manual_resize_edges == Qt::Edges()) {
+        unsetCursor();
+    }
+}
+
 void FrameEdges::mouseMoveEvent(QMouseEvent* event) {
+    if (manual_resize_edges != Qt::Edges()) {
+        if (event->buttons() & Qt::LeftButton) {
+            ApplyManualResize(event->globalPosition().toPoint());
+            event->accept();
+            return;
+        }
+        manual_resize_edges = Qt::Edges();
+    }
     const auto edges = EdgesAt(event->pos());
+    if (edges == Qt::Edges()) {
+        unsetCursor();
+        return;
+    }
     const bool horizontal = edges & (Qt::LeftEdge | Qt::RightEdge);
     const bool vertical = edges & (Qt::TopEdge | Qt::BottomEdge);
     if (horizontal && vertical) {
@@ -444,27 +494,98 @@ void FrameEdges::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void FrameEdges::mousePressEvent(QMouseEvent* event) {
-    if (event->button() == Qt::LeftButton && window()->windowHandle() &&
-        window()->windowHandle()->startSystemResize(EdgesAt(event->pos()))) {
-        event->accept();
-        return;
+    const auto edges = EdgesAt(event->pos());
+    if (event->button() == Qt::LeftButton && edges != Qt::Edges()) {
+        if (window()->windowHandle() && window()->windowHandle()->startSystemResize(edges)) {
+            event->accept();
+            return;
+        }
+        const QString platform = QGuiApplication::platformName();
+        const bool is_wayland =
+            platform == QStringLiteral("wayland") || platform == QStringLiteral("wayland-egl");
+        if (!is_wayland) {
+            manual_resize_edges = edges;
+            resize_origin = event->globalPosition().toPoint();
+            resize_start_geometry = window()->geometry();
+            event->accept();
+            return;
+        }
     }
     QWidget::mousePressEvent(event);
 }
 
+void FrameEdges::mouseReleaseEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton && manual_resize_edges != Qt::Edges()) {
+        manual_resize_edges = Qt::Edges();
+        event->accept();
+        return;
+    }
+    QWidget::mouseReleaseEvent(event);
+}
+
 Qt::Edges FrameEdges::EdgesAt(QPoint point) const {
     Qt::Edges result;
-    if (point.x() < Size) {
+    const bool on_left = point.x() < Size;
+    const bool on_right = point.x() >= width() - Size;
+    const bool on_top = point.y() < Size;
+    const bool on_bottom = point.y() >= height() - Size;
+    if (on_left) {
         result |= Qt::LeftEdge;
-    } else if (point.x() >= width() - Size) {
+    } else if (on_right) {
         result |= Qt::RightEdge;
     }
-    if (point.y() < Size) {
+    if (on_top) {
         result |= Qt::TopEdge;
-    } else if (point.y() >= height() - Size) {
+    } else if (on_bottom) {
         result |= Qt::BottomEdge;
     }
+    // Expand corner diagonal hit zones along the outer edge strip so rounded corners stay easy to
+    // grab.
+    if (on_left || on_right) {
+        if (point.y() < CornerSize) {
+            result |= Qt::TopEdge;
+        } else if (point.y() >= height() - CornerSize) {
+            result |= Qt::BottomEdge;
+        }
+    }
+    if (on_top || on_bottom) {
+        if (point.x() < CornerSize) {
+            result |= Qt::LeftEdge;
+        } else if (point.x() >= width() - CornerSize) {
+            result |= Qt::RightEdge;
+        }
+    }
     return result;
+}
+
+void FrameEdges::ApplyManualResize(QPoint global_pos) {
+    QWidget* top = window();
+    if (top == nullptr || top->isMaximized() || top->isFullScreen()) {
+        return;
+    }
+    const QPoint delta = global_pos - resize_origin;
+    const QSize min_size = top->minimumSize().expandedTo(QSize(1, 1));
+    const QSize max_size = top->maximumSize();
+    QRect geom = resize_start_geometry;
+    if (manual_resize_edges & Qt::LeftEdge) {
+        const int new_width =
+            std::clamp(resize_start_geometry.width() - delta.x(), min_size.width(), max_size.width());
+        geom.setLeft(resize_start_geometry.right() - new_width + 1);
+    } else if (manual_resize_edges & Qt::RightEdge) {
+        const int new_width =
+            std::clamp(resize_start_geometry.width() + delta.x(), min_size.width(), max_size.width());
+        geom.setWidth(new_width);
+    }
+    if (manual_resize_edges & Qt::TopEdge) {
+        const int new_height = std::clamp(resize_start_geometry.height() - delta.y(),
+                                          min_size.height(), max_size.height());
+        geom.setTop(resize_start_geometry.bottom() - new_height + 1);
+    } else if (manual_resize_edges & Qt::BottomEdge) {
+        const int new_height = std::clamp(resize_start_geometry.height() + delta.y(),
+                                          min_size.height(), max_size.height());
+        geom.setHeight(new_height);
+    }
+    top->setGeometry(geom);
 }
 
 WindowDragBar::WindowDragBar(QWidget* parent) : QWidget(parent) {}
@@ -493,6 +614,7 @@ void WindowDragBar::mousePressEvent(QMouseEvent* event) {
     if (ClientFrame() && event->button() == Qt::LeftButton) {
         drag_origin = event->position().toPoint();
         drag_pending = true;
+        manual_drag = false;
         event->accept();
         return;
     }
@@ -500,11 +622,29 @@ void WindowDragBar::mousePressEvent(QMouseEvent* event) {
 }
 
 void WindowDragBar::mouseMoveEvent(QMouseEvent* event) {
+    if (manual_drag) {
+        if (event->buttons() & Qt::LeftButton) {
+            window()->move(event->globalPosition().toPoint() - manual_drag_offset);
+            event->accept();
+            return;
+        }
+        manual_drag = false;
+    }
     if (drag_pending && (event->buttons() & Qt::LeftButton) &&
         (event->position().toPoint() - drag_origin).manhattanLength() >=
             QApplication::startDragDistance()) {
         drag_pending = false;
         if (window()->windowHandle() && window()->windowHandle()->startSystemMove()) {
+            event->accept();
+            return;
+        }
+        const QString platform = QGuiApplication::platformName();
+        const bool is_wayland =
+            platform == QStringLiteral("wayland") || platform == QStringLiteral("wayland-egl");
+        if (!is_wayland && !window()->isMaximized() && !window()->isFullScreen()) {
+            manual_drag = true;
+            manual_drag_offset =
+                event->globalPosition().toPoint() - window()->frameGeometry().topLeft();
             event->accept();
             return;
         }
@@ -515,6 +655,7 @@ void WindowDragBar::mouseMoveEvent(QMouseEvent* event) {
 void WindowDragBar::mouseReleaseEvent(QMouseEvent* event) {
     if (event->button() == Qt::LeftButton) {
         drag_pending = false;
+        manual_drag = false;
     }
     QWidget::mouseReleaseEvent(event);
 }
@@ -522,6 +663,7 @@ void WindowDragBar::mouseReleaseEvent(QMouseEvent* event) {
 void WindowDragBar::mouseDoubleClickEvent(QMouseEvent* event) {
     if (ClientFrame() && event->button() == Qt::LeftButton) {
         drag_pending = false;
+        manual_drag = false;
         ToggleMaximized(window());
         event->accept();
         return;
@@ -529,8 +671,8 @@ void WindowDragBar::mouseDoubleClickEvent(QMouseEvent* event) {
     QWidget::mouseDoubleClickEvent(event);
 }
 
-TopBar::TopBar(GameListSearchField* search, QMenu* add, QAction* settings, QMenu* more,
-               QWidget* parent)
+TopBar::TopBar(GameListSearchField* search, QMenu* multiplayer, QMenu* add, QAction* settings,
+               QMenu* more, QWidget* parent)
     : WindowDragBar(parent), row(new QHBoxLayout), compact_row(new QHBoxLayout),
       platforms(new SegmentedControl({tr("All"), tr("Switch 2"), tr("Switch 1")},
                                      SegmentedControl::Kind::Light, 40, this)),
@@ -566,34 +708,58 @@ TopBar::TopBar(GameListSearchField* search, QMenu* add, QAction* settings, QMenu
         emit PlatformChanged(static_cast<Lichii::LibraryPlatform>(index));
     });
     row->addWidget(platforms);
+
+    const auto link_menu = [this](QAbstractButton* button, QMenu* menu, bool align_left = false) {
+        menu->installEventFilter(new MenuButtonPress(button, menu));
+        connect(button, &QAbstractButton::pressed, this, [button, menu, align_left] {
+            button->setDown(false);
+            const int x = align_left ? 0 : button->width() - menu->sizeHint().width();
+            menu->popup(button->mapToGlobal(QPoint(x, button->height() + 5)));
+        });
+    };
+
+    if (multiplayer != nullptr) {
+        multiplayer_button = new PillButton(tr("Multiplayer"), QStringLiteral("users"),
+                                            PillButton::Kind::Control, 40, this);
+        multiplayer_button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        multiplayer_button->setToolTip(tr("Multiplayer rooms and public lobby"));
+        multiplayer_button->setAccessibleName(tr("Multiplayer"));
+        row->addWidget(multiplayer_button);
+        connect(multiplayer_button, &QAbstractButton::pressed, multiplayer_button,
+                [button = multiplayer_button] { button->SetKind(PillButton::Kind::Light); });
+        connect(multiplayer, &QMenu::aboutToHide, multiplayer_button,
+                [button = multiplayer_button] { button->SetKind(PillButton::Kind::Control); });
+        link_menu(multiplayer_button, multiplayer, true);
+    }
+
     row->addStretch();
     row->addWidget(search);
 
-    const auto add_button = [&](QString icon, const QString& description) {
-        auto* button = new CircleButton(std::move(icon), 38, this);
-        button->setToolTip(description);
-        button->setAccessibleName(description);
+    auto* add_game = new CircleButton(QStringLiteral("plus"), 38, this);
+    add_game->setToolTip(tr("Add or load games"));
+    add_game->setAccessibleName(add_game->toolTip());
+    row->addWidget(add_game);
+    link_menu(add_game, add);
+
+    const auto action_button = [this](const QString& text, const QString& icon) {
+        auto* button = new PillButton(text, icon, PillButton::Kind::Control, 40, this);
+        button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        button->setAccessibleName(text);
         row->addWidget(button);
         return button;
     };
-    const auto link_menu = [this](CircleButton* button, QMenu* menu) {
-        menu->installEventFilter(new MenuButtonPress(button, menu));
-        connect(button, &QAbstractButton::pressed, this, [button, menu] {
-            button->setDown(false);
-            menu->popup(button->mapToGlobal(
-                QPoint(button->width() - menu->sizeHint().width(), button->height() + 5)));
-        });
-    };
-    link_menu(add_button(QStringLiteral("plus"), tr("Add or load games")), add);
-    auto* configure = add_button(QStringLiteral("gear-six"), tr("Settings"));
+    auto* configure = action_button(tr("Settings"), QStringLiteral("gear-six"));
     configure->setEnabled(settings->isEnabled());
     connect(settings, &QAction::changed, configure,
             [configure, settings] { configure->setEnabled(settings->isEnabled()); });
     connect(configure, &QAbstractButton::clicked, settings, &QAction::trigger);
-    link_menu(add_button(QStringLiteral("dots-three"), tr("More menus")), more);
+    link_menu(action_button(tr("Tools & help"), QStringLiteral("dots-three")), more);
     AddWindowControls(row);
     wide_minimum = row->minimumSize().width();
-    const int filters_width = platforms->sizeHint().width() + search_field->minimumWidth();
+    const int multiplayer_width =
+        multiplayer_button != nullptr ? multiplayer_button->sizeHint().width() + row->spacing() : 0;
+    const int filters_width =
+        platforms->sizeHint().width() + multiplayer_width + search_field->minimumWidth();
     compact_minimum = std::max(wide_minimum - filters_width - 2 * row->spacing(),
                                filters_width + row->spacing() + row->contentsMargins().left() +
                                    row->contentsMargins().right());
@@ -609,10 +775,18 @@ void TopBar::resizeEvent(QResizeEvent* event) {
         compact = needs_compact;
         if (compact) {
             compact_row->addWidget(platforms);
+            if (multiplayer_button != nullptr) {
+                compact_row->addWidget(multiplayer_button);
+            }
             compact_row->addWidget(search_field, 1);
         } else {
             row->insertWidget(3, platforms);
-            row->insertWidget(5, search_field);
+            if (multiplayer_button != nullptr) {
+                row->insertWidget(4, multiplayer_button);
+                row->insertWidget(6, search_field);
+            } else {
+                row->insertWidget(5, search_field);
+            }
         }
         setFixedHeight(compact ? 108 : 64);
     }
@@ -695,6 +869,13 @@ void RunningTitleBar::SetFloating(bool value) {
         frame->removeWidget(this);
         setGeometry(0, 0, parentWidget()->width(), height());
         raise();
+        for (auto* child : parentWidget()->children()) {
+            if (auto* widget = qobject_cast<QWidget*>(child);
+                widget != nullptr && widget->property("spotlightFrameEdges").toBool()) {
+                widget->raise();
+                break;
+            }
+        }
     } else {
         frame->insertWidget(0, this);
     }

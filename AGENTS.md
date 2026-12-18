@@ -12,6 +12,7 @@ Users report game bugs with Lichii logs (`eden_log.txt`, `eden_log.txt.old`). Ea
 |---|---|
 | 040074A01BF12000 | Donkey Kong Bananza |
 | 040077201BE50000 | Kirby Air Riders |
+| 0400B7C00933A000 | Pikmin 4 |
 | 04007C6028AA8000 | Yoshi and the Mysterious Book (demo) |
 | 0400D4201C6EA000 | Mario Tennis Fever |
 | 0400E88025B1A000 | Star Fox |
@@ -30,26 +31,34 @@ Users report game bugs with Lichii logs (`eden_log.txt`, `eden_log.txt.old`). Ea
 | 0400486024DEC000 | The Legend of Zelda: Ocarina of Time |
 | 0400245021D2C000 | Yoshi and the Mysterious Book |
 | 0400DDB020648000 | Cyberpunk 2077: Ultimate Edition |
+| 04009570209F8000 | Hogwarts Legacy |
 | 0100606026F12000 | Final Fantasy Resonance |
 | 0100B8A026F14000 | Final Fantasy Resonance (1.0.1) |
+| 010038B015560000 | Final Fantasy Tactics - The Ivalice Chronicles (Switch 1) |
+| 01007E301AA90000 | Professor Layton and the New World of Steam (Switch 1) |
 | 0100EA80032EA000 | New Super Mario Bros. U Deluxe (Switch 1) |
-| 010019A01E2F2000 | Metroid Prime 4: Beyond - Nintendo Switch 2 Edition |
+| 010019A01E2F2000 | Metroid Prime 4: Beyond (Switch 1) |
+| 040019A01E2F2001 | Metroid Prime 4: Beyond - Nintendo Switch 2 Edition |
+| 010012101468C000 | Metroid Prime Remastered (Switch 1) |
 | 0100152000022000 | Mario Kart 8 Deluxe (Switch 1) |
 | 040032B023CA4000 | Orbitals |
 | 0400921025B32000 | Sonic Frontiers (Switch 2 Edition) |
 | 04003F40232DE000 | Hyrule Warriors: Age of Imprisonment |
 | 010015100B514000 | Super Mario Bros. Wonder (Switch 1) |
 | 040015100B514001 | Super Mario Bros. Wonder - Nintendo Switch 2 Edition + Meetup in Bellabel Park |
+| 0400965017338001 | Super Mario Party Jamboree - Nintendo Switch 2 Edition + Jamboree TV |
 | 01004D300C5AE000 | Kirby and the Forgotten Land (Switch 1) |
 | 04004D300C5AE001 | Kirby and the Forgotten Land - Nintendo Switch 2 Edition |
 | 01007EF00011E000 | The Legend of Zelda: Breath of the Wild (Switch 1) |
 | 01008DD013200000 | Ori and the Will of the Wisps (Switch 1) |
 | 0100F2C0115B6000 | The Legend of Zelda: Tears of the Kingdom (Switch 1) |
+| 0400F2C0115B6001 | The Legend of Zelda: Tears of the Kingdom - Nintendo Switch 2 Edition |
 | 01006D0017F7A000 | Mario & Luigi: Brothership (Switch 1) |
 | 010051F0207B2000 | Tomodachi Life: Living the Dream (Switch 1) |
 | 01006BB00C6F0000 | The Legend of Zelda: Link's Awakening (Switch 1) |
 | 01002DA013484000 | The Legend of Zelda: Skyward Sword HD (Switch 1) |
 | 01003EC027CC8000 | Deep Rock Galactic: Survivor (Switch 1) |
+| 01006F8002326000 | Animal Crossing: New Horizons (Switch 1) |
 | 01001F5010DFA000 | Pokémon Legends: Arceus (Switch 1) |
 | 01006A800016E000 | Super Smash Bros. Ultimate (Switch 1) |
 | 01003BC0000A0000 | Splatoon 2 (US) |
@@ -60,19 +69,22 @@ Users report game bugs with Lichii logs (`eden_log.txt`, `eden_log.txt.old`). Ea
 | 0100F43008C44000 | Pokémon Legends Z-A |
 | 0400FF500E34A001 | Xenoblade Chronicles: Definitive Edition - Nintendo Switch 2 Edition |
 | 0400E95004038001 | Xenoblade Chronicles 2 - Nintendo Switch 2 Edition |
+| 040074F013262001 | Xenoblade Chronicles 3 - Nintendo Switch 2 Edition |
 | 0400453019AA8001 | Xenoblade Chronicles X: Definitive Edition - Nintendo Switch 2 Edition |
 | 04003DC020784000 | Shine Post: Be Your Idol! |
+| 040091C0232EE000 | Persona 3 Reload |
 
 Add ids here when a report identifies a new game.
 
 ## Before writing a fix
 
-Lichii is a fork of [Eglantine](https://github.com/Djihads80/Eglantine). Do not guess, and do not rewrite a fix upstream already has.
+Start here for every incoming issue or PR, including performance work, before proposing a fix or writing code.
 
-1. `git remote add upstream https://github.com/Djihads80/Eglantine.git && git fetch upstream`.
-2. Check `upstream/nx2`, open and closed PRs, unmerged branches, and issues for the game and symptom (`gh pr list -R Djihads80/Eglantine --state all`, `gh issue list -R Djihads80/Eglantine --state all`, `gh pr diff <n>`). Read the diffs, not only the titles.
-3. If nx2 is behind `upstream/nx2`, merge upstream first. Port an existing upstream fix before writing a new one, and cite its PR or commit.
-4. Write a new fix only when nothing upstream addresses the root cause the log shows.
+1. Lichii is a fork of [Eglantine](https://github.com/Eglantine-Community/Eglantine). If `upstream` is missing, run `git remote add upstream https://github.com/Eglantine-Community/Eglantine.git`. Run `git fetch origin && git fetch upstream` and check `upstream/nx2` for comparison only. Never request or perform a sync with Eglantine. Don't merge its branches into Lichii or rebase onto them. Work from Lichii's own base even when it is behind.
+2. Search Lichii and Eglantine by game, program ID, symptom, error text, and subsystem. Check open and closed issues and PRs, including merged PRs (`gh issue list -R OWNER/REPO --state all --search "TERM" --limit 300`, `gh pr list -R OWNER/REPO --state all --search "TERM" --limit 300`). If either returns 300 results, narrow the search or page through the rest. Search branches and commits, including unmerged work (`git branch -r`, `git log --all -i --grep="TERM"`).
+3. Check other relevant emulators, including [nxnative](https://github.com/seedds/nxnative) for Switch 2 and [Eden](https://git.eden-emu.dev/eden-emu/eden) for Switch 1. Read the diffs, comments, and dependencies. On GitHub, run `gh pr diff NUMBER -R OWNER/REPO`. For Eden, append `/files` to the PR URL to open the [Forgejo diff](https://git.eden-emu.dev/eden-emu/eden/pulls/3606/files). Use logs, traces, or measurements to confirm the same root cause. Don't guess from titles or symptoms.
+4. Select individual PRs or commits that fix the same root cause. Port only the changes and dependencies the fix needs. Adapt them to preserve Lichii-specific features, follow the license, credit the authors, and link the source PR or commit. Write a new fix only if none applies. In that case, note what you checked and why any candidates didn't fit.
+5. Verify the fix against the original symptom. For performance work, report before-and-after measurements with the same workload, hardware, and settings.
 
 ## Live debug server
 
@@ -119,6 +131,7 @@ Use these before guessing. All are off unless the variable is set; pass them as 
 | AMD-only shader bug without an AMD GPU (miscompiles, results the spec leaves to the driver) | `tools/nx2/radv_offline/compile.py` after `setup.sh`, on a cache record, a cache (`--check-all`, `--program <hash>`), SPIR-V, or a Fossilize capture (`FOSSILIZE=1 FOSSILIZE_DUMP_PATH=<prefix>` with the layer setup.sh builds) | Mesa RADV (ACO) builds the pipelines for gfx1030, gfx1032, gfx1100, gfx1102, gfx1200 and gfx1201 on a fake device: `summary.md` has per-chip wave size, registers, spills and ISA notes, plus SPIR-V findings by shader hash (spirv-val, NaN min/max, float controls, fp16 overflow, uninitialised values, descriptor indices, derivatives in divergent flow, helper invocations, subgroup size); NIR, ACO IR and ISA per stage beside it. `--variant` A/Bs driver variables such as `RADV_PERFTEST=pswave32`. See `tools/nx2/radv_offline/README.md`. |
 | A newly lowered program changes the image | `EDEN_NX2_REJECT_HASH=<hash>,...` (native program keys from shader dump file names, or shader hashes from the frame dump) | Those programs are rejected as if unsupported; the log shows `rejected by EDEN_NX2_REJECT_HASH` per hit. Bisect by halving the list. The key covers the captured code, so recompute it when the capture rules change. |
 | Draw and render-state questions | `EDEN_NX2_RENDER_TRACE=1`, filter `*:Info HW.GPU:Debug Render.Vulkan:Debug Shader:Debug` | Per-draw state, rejected stages and zero-format texture descriptors. |
+| AMD device loss at `0xbeefdeadb000` (a draw reads a vertex buffer table that was never set) | `EDEN_NX2_VERTEX_BIND_CHECK=1` | A `Vertex bind check` warning per draw (first 32, then at powers of two) whose vertex input reads vertex buffers not bound in its command buffer: the pipeline, vertex and fragment shader hashes, the buffers it reads and those missing (disabled streams, enabled streams without memory, enabled streams not rebound), and whether none was bound in that command buffer. A total at shutdown. Direct and indirect draws recorded on the back (follower packets and task/mesh draws are not checked). |
 | Video playback | `EDEN_NX2_VDEC_TRACE=1`, `EDEN_NX2_VDEC_DUMP=<dir>` | Decoder submit, decode and composite trace; decoded frames. |
 | Performance and frame pacing | `EDEN_NX2_GPU_PROFILE=1`, `EDEN_DKB_FRAME_TRACE=1` | GPU thread, back thread and Vulkan worker time per second by zone, GPU waits by the zone they happen in, waits for the back by site, and spin mutex contention; every 10 s, by source line, render pass ends, submits, buffer copy commands recorded into the frame's command buffer, uploads that wait in the upload batch, and the commands each batch was recorded before (`Render pass ends`, `Submits`, `In-frame copies`, `Batched uploads`, `Upload batches recorded before`); per-present interval, CPU and fence timing. Once a second the frame trace also times one frame on the host GPU: `DKB gpu_frame` (busy ms), the slowest submissions, and `DKB gpu_pass` for its 16 most expensive render passes, each with the draws, dispatches and shaders recorded since the pass before. On MoltenVK, use `gpu_pass`: Apple GPUs only take timestamps at the end of a pass, so `gpu_work` reads 0 there. The profile also logs `Async read-back per second` every 10 s: guest reads of GPU-written memory, their waits, and macro DMA reads that waited for the split's back or drained it. Optional diagnostic, not one of the variables above: `EDEN_DKB_GPU_SITES=1` (needs the frame trace) adds `DKB gpu_sites` once a second: the sampled frame's GPU time by the source line that recorded each command (`gpu_site` reads 0 on MoltenVK). Its timestamp before every command makes that frame slower (about 100 ms frames every 1.1 s in heavy Ocarina scenes on an RX 6800 XT) and adds to its `gpu_frame` and `gpu_busy` numbers, so leave it off for frame-time measurements. |
 | HostTiming CPU or timer lateness (late guest timers, audio or vsync jitter) | `EDEN_NX2_HOSTTIMING_STATS=1`, or live with the debug server's `host_timing {"stats": true}` | One `HostTiming wait` line per second: waits, waits woken by newly scheduled events, OS sleep and precise (hardware) wait time (ms/s), the current margin before one-shot events, how late OS sleeps ended, how late events fired and how late the one-shot ones among them (guest timers) fired (p50/p99/max µs), and the thread's CPU %. |
